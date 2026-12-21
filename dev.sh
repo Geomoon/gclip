@@ -4,7 +4,8 @@
 # Sincroniza cambios y recarga la extensión automáticamente
 
 EXT_DIR="$HOME/.local/share/gnome-shell/extensions/gclip@Geomoon.dev"
-DEV_DIR="$(pwd)"
+# folder of this script, so it works from any directory
+DEV_DIR="$(dirname "$(realpath "$0")")"
 
 echo "🔄 Syncing files to extension directory..."
 
