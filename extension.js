@@ -13,13 +13,16 @@ export default class GClipExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
         this._clipboardManager = new ClipboardManager(this._settings);
+
+        // Not on the lock screen (ActionMode.ALL includes it): the history must not be readable there
+        const unlockedModes = Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW;
         
         // Registrar keybinding (Super+V por defecto)
         Main.wm.addKeybinding(
             'show-clipboard-popup',
             this._settings,
             Meta.KeyBindingFlags.NONE,
-            Shell.ActionMode.ALL,
+            unlockedModes,
             () => this._showPopup()
         );
 
@@ -28,9 +31,15 @@ export default class GClipExtension extends Extension {
             'toggle-private-mode',
             this._settings,
             Meta.KeyBindingFlags.NONE,
-            Shell.ActionMode.ALL,
+            unlockedModes,
             () => this._togglePrivateMode()
         );
+
+        // An open popup is closed when the screen locks
+        this._sessionModeId = Main.sessionMode.connect('updated', () => {
+            if (Main.sessionMode.isLocked)
+                this._closePopup();
+        });
         
        console.debug('GClip extension enabled');
     }
@@ -38,16 +47,18 @@ export default class GClipExtension extends Extension {
     disable() {
         Main.wm.removeKeybinding('show-clipboard-popup');
         Main.wm.removeKeybinding('toggle-private-mode');
+
+        if (this._sessionModeId) {
+            Main.sessionMode.disconnect(this._sessionModeId);
+            this._sessionModeId = null;
+        }
         
         if (this._clipboardManager) {
             this._clipboardManager.destroy();
             this._clipboardManager = null;
         }
         
-        if (this._popup) {
-            this._popup.destroy();
-            this._popup = null;
-        }
+        this._closePopup();
         
         this._settings = null;
         
@@ -55,14 +66,25 @@ export default class GClipExtension extends Extension {
     }
 
     _showPopup() {
-        if (this._popup) {
-            this._popup.destroy();
-        }
+        this._closePopup();
         
         const history = this._clipboardManager.getHistory();
-        this._popup = new ClipboardPopup(history, this._clipboardManager,
+        const popup = new ClipboardPopup(history, this._clipboardManager,
             this._settings, () => this.openPreferences());
-        this._popup.open();
+        this._popup = popup;
+        // The popup destroys itself after closing: forget it (unless a newer one already replaced it)
+        popup.connect('destroy', () => {
+            if (this._popup === popup)
+                this._popup = null;
+        });
+        popup.open();
+    }
+
+    _closePopup() {
+        if (this._popup) {
+            this._popup.destroy();
+            this._popup = null;
+        }
     }
 
     _togglePrivateMode() {

@@ -3,7 +3,8 @@
 # Script para auto-recargar la extensión cuando detecta cambios
 
 EXT_DIR="$HOME/.local/share/gnome-shell/extensions/gclip@Geomoon.dev"
-DEV_DIR="$(pwd)"
+# folder of this script, so it works from any directory
+DEV_DIR="$(dirname "$(realpath "$0")")"
 
 echo "👀 Watching for changes in $DEV_DIR"
 echo "Press Ctrl+C to stop"
@@ -34,10 +35,11 @@ reload_extension() {
     echo "✅ Reloaded! Test with Super+V"
 }
 
-# Instalar inotify-tools si no está instalado
+# inotify-tools is needed; it is not installed automatically (sudo)
 if ! command -v inotifywait &> /dev/null; then
-    echo "⚠️  inotify-tools not found. Installing..."
-    sudo apt install -y inotify-tools || sudo dnf install -y inotify-tools
+    echo "inotify-tools not found. Install it with your package manager"
+    echo "(for example: sudo apt install inotify-tools) and run this script again."
+    exit 1
 fi
 
 # Observar cambios en archivos .js, .css, .xml

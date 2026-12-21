@@ -17,6 +17,8 @@ A lightweight clipboard manager extension for GNOME Shell with a Windows-style p
 - 🖱️ **Item Actions**: Bookmark and delete buttons appear when hovering an item
 - 📌 **Bookmarks**: Pin items permanently outside the history limit
 - 🔒 **Private mode**: Pause history recording while you copy sensitive data
+- 📁 **Copied Files**: Files copied in Files (Nautilus) are kept as files, shown with an icon and their names (a single image file shows a square thumbnail taken from the start of the image), and paste as files again in Files, Firefox and text editors
+- 📥 **Paste on Select**: Optionally paste the chosen item right away into the focused window
 
 ## Installation
 
@@ -38,14 +40,14 @@ Install it from [extensions.gnome.org](https://extensions.gnome.org/extension/88
    glib-compile-schemas schemas/
    ```
 
-3. Enable the extension:
+3. Restart GNOME Shell (required for GNOME Shell to discover the extension directory):
+   - X11: Press `Alt+F2`, type `r`, press Enter
+   - Wayland: Log out and log back in
+
+4. Enable the extension:
    ```bash
    gnome-extensions enable gclip@Geomoon.dev
    ```
-
-4. Restart GNOME Shell:
-   - X11: Press `Alt+F2`, type `r`, press Enter
-   - Wayland: Log out and log back in
 
 ## Usage
 
@@ -65,6 +67,8 @@ Press `Super+Shift+V` to open the popup at the pointer position. Start typing to
 | Close | `Esc` | Click outside the popup |
 
 Search matches text items only; images are hidden while a search is active.
+
+With **Paste on Select** on, choosing an item also pastes it into the focused window (`Ctrl+V`, or `Ctrl+Shift+V` in terminals). Pasting a cut file pastes a copy, so the original is never moved twice. The paste goes only to the window that was focused when the popup opened, and text with several lines is not pasted by itself into a terminal (paste it yourself).
 
 ### Bookmarks
 
@@ -97,6 +101,7 @@ gclip@Geomoon.dev/
 ├── clipboardManager.js   # Core clipboard monitoring and history management
 ├── clipboardPopup.js     # UI popup window with tabs, search and navigation
 ├── prefs.js             # Settings/preferences UI
+├── files-clipboard.py   # Helper that offers copied files in several formats at once
 ├── metadata.json        # Extension metadata and version info
 ├── stylesheet.css       # Popup layout and the Light/Dark/Darker palettes
 ├── schemas/             # GSettings configuration schemas
@@ -129,6 +134,10 @@ Settings:
 - **Show Clipboard Popup**: Shortcut that opens the popup (default: `Super+Shift+V`). Click "Change" and press your desired combination.
 - **Toggle Private Mode**: Optional global shortcut (unset by default). In the shortcut dialog, `Backspace` clears the shortcut.
 - **Clear History**: Delete all saved clipboard data and images.
+- **Paste on Select**: Paste the chosen item into the focused window (default: off).
+- **Clear History at Login**: Start each session with an empty history; bookmarks are kept and locking the screen does not clear it (default: off).
+- **Close with Esc**: `Esc` closes the popup (default: on).
+- **Close on Outside Click**: A click outside the popup closes it, and that click does not reach the window behind (default: on).
 
 Theme changes apply the next time the popup is opened. The gear button in the popup's footer opens these preferences.
 
@@ -214,3 +223,16 @@ MIT License
 ## Author
 
 Created for efficient clipboard management on GNOME/Wayland
+
+## Tested on
+
+The changes in this fork (copied files, paste on select, clear at login, close on outside click) were tested in November 2026 on:
+
+- Zorin OS 18.1 (based on Ubuntu 24.04 "noble"), Linux 7.0.0
+- GNOME Shell 46.0 (mutter 46.2), Wayland session
+- GClip version 4 from extensions.gnome.org as the base
+- Files (Nautilus) 46.4: copy files, then paste them from the history
+- Firefox 160: copied files become attachments; several clipboard formats
+- Python 3.12, GTK 4.14 (`files-clipboard.py`)
+
+Not tested on X11 or on GNOME 45, 47 or newer.
