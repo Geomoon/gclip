@@ -3,12 +3,17 @@ import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Shell from 'gi://Shell';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { FILES_MIME } from './clipboardManager.js';
 
 const MAX_PREVIEW_LENGTH = 200;
 const THUMBNAIL_SIZE = 32;
+const THUMBNAIL_CACHE_MAX = 100;
+const squareIcons = new Map(); // "path|modified time" -> icon, so a thumbnail is made once, not at every search
+const THUMBNAIL_PIXELS = 64; // source size of the thumbnail (2x, sharper on high-DPI screens)
 const POPUP_WIDTH = 400;
 const POPUP_HEIGHT = 390;
 
@@ -25,6 +30,8 @@ class ClipboardPopup extends St.Widget {
         this._clipboardManager = clipboardManager;
         this._settings = settings;
         this._openPreferences = openPreferences;
+        // Window that had the focus when the popup opened: "Paste on Select" pastes into it
+        this._targetWindow = global.display.focus_window;
         this._selectedIndex = 0;
         this._keyboardMode = false;
         this._activeTab = 'recent';
@@ -44,6 +51,14 @@ class ClipboardPopup extends St.Widget {
         // Capturar eventos globales
         this._capturedEventId = global.stage.connect('captured-event', 
             this._onCapturedEvent.bind(this));
+
+        // Also when the popup is destroyed without close(): do not leave the listener connected
+        this.connect('destroy', () => {
+            if (this._capturedEventId) {
+                (this._capturedEventOwner || global.stage).disconnect(this._capturedEventId);
+                this._capturedEventId = null;
+            }
+        });
     }
 
     _positionPopup() {
@@ -415,7 +430,9 @@ class ClipboardPopup extends St.Widget {
         } else if (item.mimetype === FILES_MIME) {
             // Copied files: icon + file names
             const names = this._fileNames(item);
-            itemBox.add_child(new St.Icon({
+            // A single image file shows its own thumbnail
+            const thumbnail = names.length === 1 ? this._fileThumbnail(item) : null;
+            itemBox.add_child(thumbnail || new St.Icon({
                 icon_name: names.length > 1 ? 'edit-copy-symbolic' : 'text-x-generic-symbolic',
                 style_class: 'gclip-dim',
                 icon_size: 16,
@@ -516,16 +533,56 @@ class ClipboardPopup extends St.Widget {
         });
     }
 
+    // Thumbnail of a copied image file (png, jpg, webp, svg...); null for other files
+    _fileThumbnail(item) {
+        try {
+            const file = Gio.File.new_for_uri(item.contents.split('\n')[1]);
+            if (!/\.(png|jpe?g|webp|svg|gif|bmp)$/i.test(file.get_basename()))
+                return null;
+            return this._createImageThumbnail(file.get_path());
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // Square taken from the start of the image (top, or left if it is wide), so tall or wide images are
+    // not stretched. Made in memory only; null if the image cannot be read (the caller then uses the file).
+    _squareStartIcon(imagePath) {
+        try {
+            const [format, width, height] = GdkPixbuf.Pixbuf.get_file_info(imagePath);
+            if (!format)
+                return null;
+            const scale = Math.min(1, THUMBNAIL_PIXELS / Math.min(width, height));
+            const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(imagePath,
+                Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)), true);
+            const side = Math.min(pixbuf.get_width(), pixbuf.get_height());
+            const [ok, png] = pixbuf.new_subpixbuf(0, 0, side, side).save_to_bufferv('png', [], []);
+            return ok ? new Gio.BytesIcon({ bytes: GLib.Bytes.new(png) }) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
     _createImageThumbnail(imagePath) {
         try {
             let file = Gio.File.new_for_path(imagePath);
-            if (!file.query_exists(null)) {
-                return null;
+            // throws if the file does not exist
+            const modified = file.query_info('time::modified', Gio.FileQueryInfoFlags.NONE, null)
+                .get_attribute_uint64('time::modified');
+            const key = `${imagePath}|${modified}`;
+            let gicon = squareIcons.get(key);
+            if (!gicon) {
+                gicon = this._squareStartIcon(imagePath);
+                if (gicon) {
+                    if (squareIcons.size >= THUMBNAIL_CACHE_MAX)
+                        squareIcons.delete(squareIcons.keys().next().value);
+                    squareIcons.set(key, gicon);
+                }
             }
 
             // St.Icon carga y escala la imagen (Clutter.Image ya no existe en versiones recientes)
             return new St.Icon({
-                gicon: Gio.FileIcon.new(file),
+                gicon: gicon || Gio.FileIcon.new(file),
                 icon_size: THUMBNAIL_SIZE,
                 style_class: 'gclip-item-thumbnail'
             });
@@ -690,7 +747,7 @@ class ClipboardPopup extends St.Widget {
             const copied = manager.copyToClipboard(item);
             this.close();
             if (paste)
-                copied.then(() => manager.pasteSoon()).catch(() => {});
+                copied.then(() => manager.pasteSoon(item, this._targetWindow)).catch(() => {});
         }
     }
 
@@ -747,9 +804,15 @@ class ClipboardPopup extends St.Widget {
     }
 
     _releaseGrab() {
-        if (this._grab) {
-            Main.popModal(this._grab);
-            this._grab = null;
+        const grab = this._grab;
+        this._grab = null;
+        if (!grab)
+            return;
+        try {
+            Main.popModal(grab);
+        } catch (e) {
+            // The Shell already dropped the grab (screen locked, session ending)
+            console.debug(`GClip: grab already released: ${e}`);
         }
     }
     
@@ -757,6 +820,8 @@ class ClipboardPopup extends St.Widget {
         if (this._closing) return;
         this._closing = true;
         this._releaseGrab();
+        // Do not leave the keyboard focus on this popup after it closes
+        global.stage.set_key_focus(null);
         
         if (this._capturedEventId) {
             (this._capturedEventOwner || global.stage).disconnect(this._capturedEventId);
@@ -771,6 +836,7 @@ class ClipboardPopup extends St.Widget {
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
                 Main.layoutManager.removeChrome(this);
+                this.destroy();
             }
         });
     }

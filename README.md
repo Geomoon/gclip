@@ -17,7 +17,7 @@ A lightweight clipboard manager extension for GNOME Shell with a Windows-style p
 - 🖱️ **Item Actions**: Bookmark and delete buttons appear when hovering an item
 - 📌 **Bookmarks**: Pin items permanently outside the history limit
 - 🔒 **Private mode**: Pause history recording while you copy sensitive data
-- 📁 **Copied Files**: Files copied in Files (Nautilus) are kept as files, shown with an icon and their names, and paste as files again in Files, Firefox and text editors
+- 📁 **Copied Files**: Files copied in Files (Nautilus) are kept as files, shown with an icon and their names (a single image file shows a square thumbnail taken from the start of the image), and paste as files again in Files, Firefox and text editors
 - 📥 **Paste on Select**: Optionally paste the chosen item right away into the focused window
 
 ## Installation
@@ -40,14 +40,14 @@ Install it from [extensions.gnome.org](https://extensions.gnome.org/extension/88
    glib-compile-schemas schemas/
    ```
 
-3. Enable the extension:
+3. Restart GNOME Shell (required for GNOME Shell to discover the extension directory):
+   - X11: Press `Alt+F2`, type `r`, press Enter
+   - Wayland: Log out and log back in
+
+4. Enable the extension:
    ```bash
    gnome-extensions enable gclip@Geomoon.dev
    ```
-
-4. Restart GNOME Shell:
-   - X11: Press `Alt+F2`, type `r`, press Enter
-   - Wayland: Log out and log back in
 
 ## Usage
 
@@ -68,7 +68,7 @@ Press `Super+Shift+V` to open the popup at the pointer position. Start typing to
 
 Search matches text items only; images are hidden while a search is active.
 
-With **Paste on Select** on, choosing an item also pastes it into the focused window (`Ctrl+V`, or `Ctrl+Shift+V` in terminals). Pasting a cut file pastes a copy, so the original is never moved twice.
+With **Paste on Select** on, choosing an item also pastes it into the focused window (`Ctrl+V`, or `Ctrl+Shift+V` in terminals). Pasting a cut file pastes a copy, so the original is never moved twice. The paste goes only to the window that was focused when the popup opened, and text with several lines is not pasted by itself into a terminal (paste it yourself).
 
 ### Bookmarks
 
