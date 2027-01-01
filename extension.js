@@ -46,7 +46,6 @@ export default class GClipExtension extends Extension {
         
         if (this._popup) {
             this._popup.destroy();
-            this._popup = null;
         }
         
         this._settings = null;
@@ -56,13 +55,23 @@ export default class GClipExtension extends Extension {
 
     _showPopup() {
         if (this._popup) {
+            // The shortcut also closes the popup if it is already open
+            if (!this._popup.closing) {
+                this._popup.close();
+                return;
+            }
             this._popup.destroy();
         }
-        
+
         const history = this._clipboardManager.getHistory();
-        this._popup = new ClipboardPopup(history, this._clipboardManager,
+        const popup = new ClipboardPopup(history, this._clipboardManager,
             this._settings, () => this.openPreferences());
-        this._popup.open();
+        this._popup = popup;
+        popup.connect('destroy', () => {
+            if (this._popup === popup)
+                this._popup = null;
+        });
+        popup.open();
     }
 
     _togglePrivateMode() {

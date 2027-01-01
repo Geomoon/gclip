@@ -106,13 +106,13 @@ export default class GClipPreferences extends ExtensionPreferences {
                 buttons: Gtk.ButtonsType.YES_NO,
                 message_type: Gtk.MessageType.WARNING,
                 text: 'Clear all clipboard history?',
-                secondary_text: 'This will delete all saved clipboard items including images. This action cannot be undone.'
+                secondary_text: 'This will delete all saved clipboard items including images. Bookmarks are kept. This action cannot be undone.'
             });
 
             dialog.connect('response', (dialog, response) => {
                 if (response === Gtk.ResponseType.YES) {
-                    // TODO: Implementar limpieza
-                   console.debug('Clearing clipboard history...');
+                    // The extension does the clearing, since it holds the history in memory
+                    settings.set_boolean('clear-history-requested', true);
                 }
                 dialog.destroy();
             });
@@ -122,7 +122,7 @@ export default class GClipPreferences extends ExtensionPreferences {
 
         const clearRow = new Adw.ActionRow({
             title: 'Clear History',
-            subtitle: 'Delete all clipboard history and images'
+            subtitle: 'Delete all clipboard history and images, except bookmarks'
         });
         clearRow.add_suffix(clearButton);
         storageGroup.add(clearRow);

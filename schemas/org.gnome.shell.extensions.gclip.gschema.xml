@@ -34,6 +34,14 @@
       </description>
     </key>
 
+    <key name="clear-history-requested" type="b">
+      <default>false</default>
+      <summary>Clear history request</summary>
+      <description>
+        Internal: set by the preferences to ask the extension to clear the history
+      </description>
+    </key>
+
     <key name="popup-theme" type="s">
       <choices>
         <choice value="system"/>

@@ -21,7 +21,14 @@ export class ClipboardManager {
         this._lastImageHash = '';
         
         this._ensureDirectories();
-        this._loadHistory();
+        // The preferences run in another process and request the clearing through
+        // this key. If the extension was off, the request is handled on enable
+        this._clearRequestedId = settings.connect('changed::clear-history-requested',
+            () => this._handleClearRequest());
+        this._loadHistory().then(() => {
+            this._loaded = true;
+            this._handleClearRequest();
+        }).catch(e => console.error(`GClip: Error clearing history: ${e}`));
         this._startMonitoring();
     }
 
@@ -246,16 +253,36 @@ export class ClipboardManager {
         }
     }
 
+    _handleClearRequest() {
+        // Wait for the history to load, or loading would bring the items back
+        if (this._destroyed || !this._loaded ||
+            !this._settings.get_boolean('clear-history-requested'))
+            return;
+
+        this.clearHistory();
+        this._settings.set_boolean('clear-history-requested', false);
+    }
+
+    // Deletes everything except bookmarks
     clearHistory() {
-        // Eliminar todas las imágenes
-        this._history.forEach(item => {
-            if (item.mimetype && item.mimetype.startsWith('image/')) {
+        const bookmarks = this._history.filter(item => item.favorite);
+        const removed = this._history.filter(item => !item.favorite);
+        const keptFiles = new Set(bookmarks.map(item => item.contents));
+
+        // Modified in place: an open popup shares this same array
+        this._history.splice(0, this._history.length, ...bookmarks);
+        this._saveHistory();
+
+        removed.forEach(item => {
+            if (item.mimetype && item.mimetype.startsWith('image/') &&
+                !keptFiles.has(item.contents)) {
                 this._deleteImageFile(item.contents);
             }
         });
-        
-        this._history = [];
-        this._saveHistory();
+
+        // Copying the same content again must save it again
+        this._lastText = '';
+        this._lastImageHash = '';
     }
 
     deleteItem(index) {
@@ -270,6 +297,12 @@ export class ClipboardManager {
     }
 
     destroy() {
+        this._destroyed = true;
+        if (this._clearRequestedId) {
+            this._settings.disconnect(this._clearRequestedId);
+            this._clearRequestedId = null;
+        }
+
         if (this._selectionOwnerChangedId) {
             const metaDisplay = Shell.Global.get().get_display();
             const selection = metaDisplay.get_selection();
