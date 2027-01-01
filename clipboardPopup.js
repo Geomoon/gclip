@@ -2,6 +2,7 @@ import St from 'gi://St';
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
+import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
@@ -39,9 +40,33 @@ class ClipboardPopup extends St.Widget {
         Main.layoutManager.addTopChrome(this);
         this._positionPopup();
         
-        // Capturar eventos globales
-        this._capturedEventId = global.stage.connect('captured-event', 
-            this._onCapturedEvent.bind(this));
+        // While the popup holds the input grab, every event goes through it,
+        // including clicks on application windows
+        this.connect('captured-event', this._onCapturedEvent.bind(this));
+        this.connect('destroy', () => this._releaseGrab());
+    }
+
+    _acquireGrab() {
+        const grab = Main.pushModal(this, {actionMode: Shell.ActionMode.POPUP});
+
+        // Older versions can return a grab without pointer access; the popup
+        // could not be dismissed by clicking outside, so don't open it
+        const state = grab.get_seat_state?.();
+        if (state !== undefined && !(state & Clutter.GrabState.POINTER)) {
+            Main.popModal(grab);
+            return false;
+        }
+
+        this._grab = grab;
+        return true;
+    }
+
+    _releaseGrab() {
+        if (!this._grab) return;
+
+        const grab = this._grab;
+        this._grab = null;
+        Main.popModal(grab);
     }
 
     _positionPopup() {
@@ -290,6 +315,9 @@ class ClipboardPopup extends St.Widget {
     }
 
     _onCapturedEvent(actor, event) {
+        // Ignore input during the closing animation
+        if (this._closing) return Clutter.EVENT_STOP;
+
         if (event.type() === Clutter.EventType.KEY_PRESS) {
             return this._onKeyPress(event);
         }
@@ -299,7 +327,8 @@ class ClipboardPopup extends St.Widget {
             this._keyboardMode = false;
         }
         
-        if (event.type() === Clutter.EventType.BUTTON_PRESS) {
+        if (event.type() === Clutter.EventType.BUTTON_PRESS ||
+            event.type() === Clutter.EventType.TOUCH_BEGIN) {
             // Cerrar si click fuera del popup
             let [x, y] = event.get_coords();
             let [popupX, popupY] = this.get_position();
@@ -430,6 +459,10 @@ class ClipboardPopup extends St.Widget {
             () => this._deleteItem(itemBox._historyIndex)));
         itemBox.add_child(actions);
         itemBox._actions = actions;
+        // Destroying a hovered row still emits leave-event, after its children are gone
+        itemBox.connect('destroy', () => {
+            itemBox._actions = null;
+        });
 
         // Store original history index on the widget
         itemBox._historyIndex = index;
@@ -451,6 +484,7 @@ class ClipboardPopup extends St.Widget {
 
         itemBox.connect('leave-event', (actor, event) => {
             // Pasar a un hijo (los iconos de acción) no cuenta como salir de la fila
+            if (!itemBox._actions) return;
             const related = event.get_related();
             if (!related || !itemBox.contains(related))
                 actions.opacity = 0;
@@ -683,7 +717,16 @@ class ClipboardPopup extends St.Widget {
         this._populateList();
     }
 
+    get closing() {
+        return !!this._closing;
+    }
+
     open() {
+        if (!this._acquireGrab()) {
+            this.destroy();
+            return;
+        }
+
         this.show();
         this.opacity = 0;
         this.set_pivot_point(0.5, 0.5);
@@ -702,20 +745,16 @@ class ClipboardPopup extends St.Widget {
         if (this._closing) return;
         this._closing = true;
         
-        if (this._capturedEventId) {
-            global.stage.disconnect(this._capturedEventId);
-            this._capturedEventId = null;
-        }
-        
+        // Give input back right away, without waiting for the animation
+        this._releaseGrab();
+
         this.ease({
             opacity: 0,
             scale_x: 0.96,
             scale_y: 0.96,
             duration: 100,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onComplete: () => {
-                Main.layoutManager.removeChrome(this);
-            }
+            onComplete: () => this.destroy()
         });
     }
 });
